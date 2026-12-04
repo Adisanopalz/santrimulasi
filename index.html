@@ -8,6 +8,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Tone.js untuk Efek Suara Prosedural -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -99,7 +101,26 @@
           <button id="btn-advance-time" title="Klik untuk memajukan waktu +1 jam"
             class="flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 active:scale-95 px-3 py-2 text-xs font-semibold text-white backdrop-blur-md border border-white/15 transition shadow-lg">
             <span id="hud-time-icon">🌅</span>
-            <span id="hud-clock">05:15 WIB</span>
+            <span id="hud-clock">05:20 WIB</span>
+          </button>
+
+          <!-- Tombol Cuaca -->
+          <button id="btn-toggle-weather" title="Ganti Cuaca (Cerah / Hujan)"
+            class="flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 active:scale-95 px-2.5 py-2 text-xs font-semibold text-white backdrop-blur-md border border-white/15 transition shadow-lg">
+            <span id="hud-weather-icon">🌤️</span>
+          </button>
+
+          <!-- Tombol Suara -->
+          <button id="btn-toggle-audio" title="Suara Efek & Ambience"
+            class="flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 active:scale-95 px-2.5 py-2 text-xs font-semibold text-white backdrop-blur-md border border-white/15 transition shadow-lg">
+            <span id="hud-audio-icon">🔇</span>
+          </button>
+
+          <!-- Tombol Mini-Game Kuis -->
+          <button id="btn-open-quiz" title="Kuis Bahasa Arab & Tajwid"
+            class="flex items-center gap-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 active:scale-95 px-3 py-2 text-xs font-semibold text-amber-300 backdrop-blur-md border border-amber-500/30 transition shadow-lg">
+            <span>🧠</span>
+            <span class="hidden sm:inline">Kuis</span>
           </button>
 
           <!-- Tombol Tas / Inventory -->
@@ -232,9 +253,26 @@
         <li>• <strong>Shift:</strong> Berlari lebih cepat</li>
         <li>• <strong>Spasi:</strong> Melompat</li>
         <li>• <strong>Klik & Geser Mouse (atau Sentuh Layar):</strong> Memutar sudut kamera</li>
-        <li>• <strong>Tombol E:</strong> Berinteraksi dengan Ustaz, Santri, Bedug, Rak Kitab, & Kantin</li>
-        <li>• <strong>Klik Jam (Kanan Atas):</strong> Memajukan waktu +1 jam untuk melihat siklus siang & malam</li>
+        <li>• <strong>Tombol E:</strong> Interaksi (Ustaz, Santri, Bedug, Keran Wudhu, Kasur Asrama, Lapangan, Kebun, Kantin, & Kitab)</li>
+        <li>• <strong>Ikon Suara (🔇/🔊):</strong> Aktifkan suara langkah, tabuh bedug, gemericik air wudhu, & jangkrik malam</li>
+        <li>• <strong>Simpan Otomatis:</strong> Kemajuan karakter otomatis tersimpan di browser</li>
       </ul>
+      <button id="btn-reset-save" class="mt-4 w-full rounded-xl bg-rose-950/80 hover:bg-rose-800 border border-rose-500/40 py-2 text-xs font-semibold text-rose-200 transition">
+        Reset Progres Permainan
+      </button>
+    </div>
+
+    <!-- ==================== MODAL MINI-GAME KUIS ==================== -->
+    <div id="modal-quiz" class="hidden mx-auto w-full max-w-md pointer-events-auto rounded-2xl bg-slate-950/95 p-5 text-white backdrop-blur-xl border border-amber-500/40 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <span class="font-bold text-sm text-amber-400">🧠 Latihan Mufradat & Wawasan Islam</span>
+        <button onclick="closeAllModals()" class="text-slate-400 hover:text-white font-bold">✕</button>
+      </div>
+      <div class="mt-3">
+        <div id="quiz-category" class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">Bahasa Arab Dasar</div>
+        <p id="quiz-question" class="mt-1.5 text-sm font-medium text-white bg-white/5 p-3 rounded-xl border border-white/10"></p>
+        <div id="quiz-options" class="mt-3 flex flex-col gap-2"></div>
+      </div>
     </div>
 
     <!-- BOTTOM BAR: KONTROL MOBILE & PETUNJUK DESKTOP -->
@@ -268,10 +306,120 @@
   <!-- ==================== GAME ENGINE & LOGIC ==================== -->
   <script>
     // ==========================================
-    // 1. STATE PERMAINAN & DATABASE DIALOG
+    // 0. SISTEM AUDIO PROSEDURAL (TONE.JS)
     // ==========================================
-    const gameState = {
+    const SoundFX = {
+      enabled: false,
+      initialized: false,
+      bedugMembrane: null,
+      waterNoise: null,
+      waterFilter: null,
+      stepSynth: null,
+      chimeSynth: null,
+      rainNoise: null,
+      rainFilter: null,
+
+      async init() {
+        if (this.initialized) return;
+        await Tone.start();
+
+        // Suara Bedug (MembraneSynth bass dalam)
+        this.bedugMembrane = new Tone.MembraneSynth({
+          pitchDecay: 0.08,
+          octaves: 4,
+          oscillator: { type: 'sine' },
+          envelope: { attack: 0.005, decay: 0.65, sustain: 0.02, release: 0.8 }
+        }).toDestination();
+        this.bedugMembrane.volume.value = -4;
+
+        // Suara Langkah Kaki Ringan
+        this.stepSynth = new Tone.NoiseSynth({
+          noise: { type: 'brown' },
+          envelope: { attack: 0.005, decay: 0.06, sustain: 0, release: 0.03 }
+        }).toDestination();
+        this.stepSynth.volume.value = -22;
+
+        // Suara Notifikasi / Reward / Kuis Benar
+        this.chimeSynth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'triangle' },
+          envelope: { attack: 0.01, decay: 0.25, sustain: 0.1, release: 0.4 }
+        }).toDestination();
+        this.chimeSynth.volume.value = -12;
+
+        // Suara Air Wudhu / Siram Tanaman
+        this.waterFilter = new Tone.Filter(900, 'bandpass').toDestination();
+        this.waterNoise = new Tone.NoiseSynth({
+          noise: { type: 'pink' },
+          envelope: { attack: 0.1, decay: 0.7, sustain: 0.2, release: 0.4 }
+        }).connect(this.waterFilter);
+        this.waterNoise.volume.value = -14;
+
+        // Ambience Hujan Rintik
+        this.rainFilter = new Tone.Filter(600, 'lowpass').toDestination();
+        this.rainNoise = new Tone.Noise('pink').connect(this.rainFilter);
+        this.rainNoise.volume.value = -26;
+
+        this.initialized = true;
+      },
+
+      async toggle() {
+        if (!this.initialized) await this.init();
+        this.enabled = !this.enabled;
+        if (this.enabled && gameState.weather === 'rain') {
+          this.rainNoise.start();
+        } else if (this.rainNoise && this.rainNoise.state === 'started') {
+          this.rainNoise.stop();
+        }
+        return this.enabled;
+      },
+
+      playBedug() {
+        if (!this.enabled || !this.initialized) return;
+        this.bedugMembrane.triggerAttackRelease('C1', '0.8');
+        setTimeout(() => this.bedugMembrane.triggerAttackRelease('C1', '0.8'), 380);
+      },
+
+      playStep() {
+        if (!this.enabled || !this.initialized) return;
+        this.stepSynth.triggerAttackRelease('32n');
+      },
+
+      playReward() {
+        if (!this.enabled || !this.initialized) return;
+        const now = Tone.now();
+        this.chimeSynth.triggerAttackRelease('C5', '16n', now);
+        this.chimeSynth.triggerAttackRelease('E5', '16n', now + 0.09);
+        this.chimeSynth.triggerAttackRelease('G5', '8n', now + 0.18);
+      },
+
+      playWater() {
+        if (!this.enabled || !this.initialized) return;
+        this.waterNoise.triggerAttackRelease('0.9');
+      },
+
+      playClick() {
+        if (!this.enabled || !this.initialized) return;
+        this.chimeSynth.triggerAttackRelease('A4', '32n');
+      },
+
+      updateRainAmbience(isRaining) {
+        if (!this.initialized || !this.rainNoise) return;
+        if (this.enabled && isRaining) {
+          if (this.rainNoise.state !== 'started') this.rainNoise.start();
+        } else {
+          if (this.rainNoise.state === 'started') this.rainNoise.stop();
+        }
+      }
+    };
+
+    // ==========================================
+    // 1. STATE PERMAINAN, SAVE DATA & DIALOG
+    // ==========================================
+    const SAVE_KEY = 'santri_simulator_3d_save_v2';
+
+    const defaultGameState = {
       minutes: 5 * 60 + 20, // Mulai pukul 05:20 WIB (Fajar/Pagi)
+      weather: 'clear', // 'clear' | 'rain'
       location: 'Halaman Tengah Pesantren',
       stats: {
         knowledge: 15,
@@ -298,6 +446,70 @@
       isModalOpen: false
     };
 
+    let gameState = JSON.parse(JSON.stringify(defaultGameState));
+    try {
+      const saved = localStorage.getItem(SAVE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        gameState = {
+          ...gameState,
+          ...parsed,
+          stats: { ...gameState.stats, ...(parsed.stats || {}) },
+          customization: { ...gameState.customization, ...(parsed.customization || {}) },
+          nearbyTarget: null,
+          activeDialogueId: null,
+          isModalOpen: false
+        };
+      }
+    } catch (e) {}
+
+    function saveGame() {
+      try {
+        const payload = {
+          minutes: gameState.minutes,
+          weather: gameState.weather,
+          stats: gameState.stats,
+          inventory: gameState.inventory,
+          quest: gameState.quest,
+          customization: gameState.customization
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    const QUIZ_BANK = [
+      {
+        category: 'Mufradat Bahasa Arab',
+        question: 'Apa arti dari kata "مَدْرَسَةٌ" (Madrasatun) dalam Bahasa Indonesia?',
+        options: ['Masjid', 'Sekolah / Tempat Belajar', 'Perpustakaan', 'Asrama'],
+        correctIndex: 1
+      },
+      {
+        category: 'Ilmu Tajwid',
+        question: 'Hukum bacaan apabila Nun Sukun (نْ) bertemu dengan huruf Ba (ب) disebut...',
+        options: ['Idzhar Halqi', 'Idgham Bighunnah', 'Iqlab', 'Ikhfa Haqiqi'],
+        correctIndex: 2
+      },
+      {
+        category: 'Mufradat Bahasa Arab',
+        question: 'Bahasa Arab dari kata "Buku / Kitab" adalah...',
+        options: ['قَلَمٌ (Qalamun)', 'كِتَابٌ (Kitabun)', 'بَابٌ (Babun)', 'مَاءٌ (Ma’un)'],
+        correctIndex: 1
+      },
+      {
+        category: 'Adab Santri',
+        question: 'Doa sebelum memulai belajar menuntut ilmu adalah...',
+        options: ['Rabbi zidni ‘ilman warzuqni fahman', 'Allahumma barik lana fima razaqtana', 'Bismika Allahumma ahya wa amut', 'Alhamdulillahilladzi ahyana'],
+        correctIndex: 0
+      },
+      {
+        category: 'Mufradat Bahasa Arab',
+        question: 'Apa arti dari sapaan "صَبَاحُ الْخَيْرِ" (Shabahul Khair)?',
+        options: ['Selamat Malam', 'Selamat Pagi', 'Apa Kabar?', 'Terima Kasih'],
+        correctIndex: 1
+      }
+    ];
+
     const DIALOGUES = {
       'ustaz-ahmad': {
         speaker: 'Ustaz Ahmad',
@@ -312,7 +524,7 @@
             nextQuest: {
               id: 'q2',
               title: 'Mengenal Lingkungan Pondok',
-              objective: 'Periksa Bedug Masjid atau sapa Santri Zayd di dekat Asrama'
+              objective: 'Tabuh Bedug Masjid atau sapa Santri Zayd di dekat Asrama'
             }
           },
           {
@@ -326,7 +538,7 @@
       'ustaz-schedule': {
         speaker: 'Ustaz Ahmad',
         role: 'Pengasuh & Mudir Ma’had',
-        text: 'Subuh kita berjamaah dan setoran hafalan Al-Qur’an. Pagi hingga siang kelas diniyah, sore olahraga atau diskusi bahasa Arab, dan malam muthala’ah bersama.',
+        text: 'Subuh kita berjamaah dan setoran hafalan Al-Qur’an. Pagi hingga siang kelas diniyah, sore olahraga di lapangan atau merawat kebun, dan malam muthala’ah bersama.',
         choices: [
           {
             label: 'Terima kasih atas arahannya, Ustaz.',
@@ -344,7 +556,7 @@
       'santri-zayd': {
         speaker: 'Zayd (Santri Senior)',
         role: 'Ketua Kamar Asrama Al-Farabi',
-        text: 'Ahlan wa sahlan! Namaku Zayd. Kalau butuh catatan nahwu-shorof atau mau membeli kurma di Kantin Barokah seberang lapangan, mampir saja ke sana ya.',
+        text: 'Ahlan wa sahlan! Namaku Zayd. Kalau butuh catatan nahwu-shorof, mau beli kurma di Kantin Barokah, atau ikut latihan sepak bola di lapangan sebelah asrama, kabari aku ya!',
         choices: [
           {
             label: 'Salam kenal Kang Zayd! Senang berteman.',
@@ -364,16 +576,77 @@
           }
         ]
       },
+      'santri-bilal': {
+        speaker: 'Bilal (Santri Kebun)',
+        role: 'Koordinator Kebun Hidroponik & Taman',
+        text: 'Assalamualaikum! Kami sedang merawat tanaman cabai dan sayuran untuk kebutuhan dapur pesantren. Mau bantu menyiram tanaman sebentar?',
+        choices: [
+          {
+            label: 'Bantu siram tanaman kebun pesantren',
+            reward: '+6 Sosial, +4 Disiplin, -5 Energi',
+            stat: { social: 6, discipline: 4, energy: -5 },
+            sfx: 'water'
+          },
+          { label: 'Lain kali ya, Bilal' }
+        ]
+      },
       'bedug-masjid': {
         speaker: 'Bedug Kayu Jati Al-Hikmah',
         role: 'Artefak Tradisional Pesantren',
         text: 'Bedug besar berukir kaligrafi ini ditabuh sebelum azan berkumandang sebagai penanda masuknya waktu shalat fardhu bagi seluruh penghuni pondok.',
         choices: [
           {
-            label: 'Amati seni ukiran kaligrafi pada bedug',
-            reward: '+4 Wawasan',
-            stat: { knowledge: 4 },
-            completeQuest: 'q2'
+            label: 'Tabuh Bedug (Tes Suara & Irama)',
+            reward: '+4 Wawasan, +2 Disiplin',
+            stat: { knowledge: 4, discipline: 2 },
+            completeQuest: 'q2',
+            sfx: 'bedug'
+          },
+          { label: 'Kembali' }
+        ]
+      },
+      'tempat-wudhu': {
+        speaker: 'Tempat Wudhu Masjid Al-Hikmah',
+        role: 'Area Bersuci',
+        text: 'Air pegunungan yang jernih dan sejuk mengalir dari deretan keran wudhu di samping serambi masjid.',
+        choices: [
+          {
+            label: 'Berwudhu & Segarkan Wajah',
+            reward: '+12 Energi, +3 Disiplin',
+            stat: { energy: 12, discipline: 3 },
+            sfx: 'water'
+          },
+          { label: 'Kembali' }
+        ]
+      },
+      'kasur-asrama': {
+        speaker: 'Bilik Kamar Asrama Al-Farabi',
+        role: 'Area Istirahat Santri',
+        text: 'Ranjang tingkat kayu yang rapi dengan lemari kecil dan sajadah terlipat di ujung kasur. Tempat memulihkan tenaga setelah seharian beraktivitas.',
+        choices: [
+          {
+            label: 'Istirahat Tidur Siang / Malam (Pulihkan Energi)',
+            reward: '+50 Energi (+2 Jam)',
+            stat: { energy: 50 },
+            advanceMinutes: 120
+          },
+          {
+            label: 'Rapikan lemari & lipat sarung',
+            reward: '+5 Disiplin',
+            stat: { discipline: 5 }
+          },
+          { label: 'Kembali' }
+        ]
+      },
+      'lapangan-olahraga': {
+        speaker: 'Lapangan Olahraga Pesantren',
+        role: 'Area Kebugaran & Ekstrakurikuler',
+        text: 'Lapangan luas tempat para santri bermain sepak bola, bulu tangkis, dan senam pagi bersama setiap pekan.',
+        choices: [
+          {
+            label: 'Lari keliling lapangan & pemanasan',
+            reward: '+5 Disiplin, +4 Sosial, -12 Energi',
+            stat: { discipline: 5, social: 4, energy: -12 }
           },
           { label: 'Kembali' }
         ]
@@ -409,6 +682,12 @@
             stat: { energy: 25, discipline: 2, money: -5000 },
             addItem: 'Bekal Kurma'
           },
+          {
+            label: 'Beli Roti Gandum & Susu Kedelai (Rp 7.000)',
+            reward: '+35 Energi, +2 Disiplin',
+            stat: { energy: 35, discipline: 2, money: -7000 },
+            addItem: 'Roti Gandum'
+          },
           { label: 'Nanti saja' }
         ]
       }
@@ -426,9 +705,9 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#bae6fd');
-    scene.fog = new THREE.Fog('#bae6fd', 38, 105);
+    scene.fog = new THREE.Fog('#bae6fd', 38, 108);
 
-    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 250);
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 260);
 
     // Pencahayaan Matahari & Ambient
     const ambientLight = new THREE.AmbientLight('#ffffff', 0.72);
@@ -440,8 +719,8 @@
     sunLight.shadow.mapSize.width = 1024;
     sunLight.shadow.mapSize.height = 1024;
     sunLight.shadow.camera.near = 1;
-    sunLight.shadow.camera.far = 90;
-    const dShadow = 32;
+    sunLight.shadow.camera.far = 95;
+    const dShadow = 34;
     sunLight.shadow.camera.left = -dShadow;
     sunLight.shadow.camera.right = dShadow;
     sunLight.shadow.camera.top = dShadow;
@@ -450,7 +729,7 @@
 
     // Lampu Taman & Serambi (Menyala saat malam)
     const nightLights = [];
-    [[0, 4.5, -4], [11, 3.5, 2], [-11, 3.5, 2], [-11, 3.2, 14]].forEach(pos => {
+    [[0, 4.5, -4], [11, 3.5, 2], [-11, 3.5, 2], [-11, 3.2, 14], [14, 3.2, 16]].forEach(pos => {
       const pt = new THREE.PointLight('#fef08a', 0, 18);
       pt.position.set(...pos);
       scene.add(pt);
@@ -481,11 +760,11 @@
     }
 
     // ==========================================
-    // 3. MEMBANGUN LINGKUNGAN 3D PESANTREN
+    // 3. MEMBANGUN LINGKUNGAN 3D PESANTREN & DETAIL KECIL
     // ==========================================
     // Tanah Rumput Utama
     const groundMat = new THREE.MeshStandardMaterial({ color: '#4d7c0f', roughness: 0.95 });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
@@ -503,6 +782,57 @@
     crossPath.position.set(0, 0.012, 2);
     crossPath.receiveShadow = true;
     scene.add(crossPath);
+
+    // Detail Kecil: Lampu Taman Klasik di Sepanjang Jalan Setapak
+    function addGardenLamp(x, z) {
+      const lamp = new THREE.Group();
+      lamp.position.set(x, 0, z);
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.09, 2.3, 8),
+        new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.6 })
+      );
+      pole.position.y = 1.15;
+      pole.castShadow = true;
+      lamp.add(pole);
+
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.18, 12, 12),
+        new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde047', emissiveIntensity: 0.6 })
+      );
+      bulb.position.y = 2.35;
+      lamp.add(bulb);
+      scene.add(lamp);
+    }
+    addGardenLamp(-2.6, 12);
+    addGardenLamp(2.6, 12);
+    addGardenLamp(-2.6, -1.5);
+    addGardenLamp(2.6, -1.5);
+
+    // Detail Kecil: Bangku Taman Kayu
+    function addParkBench(x, z, rotY = 0) {
+      const bench = new THREE.Group();
+      bench.position.set(x, 0, z);
+      bench.rotation.y = rotY;
+      const woodMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.55), woodMat);
+      seat.position.y = 0.48;
+      seat.castShadow = true;
+      bench.add(seat);
+
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 0.08), woodMat);
+      back.position.set(0, 0.78, -0.24);
+      back.castShadow = true;
+      bench.add(back);
+
+      [-0.75, 0.75].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 0.5), new THREE.MeshStandardMaterial({ color: '#1e293b' }));
+        leg.position.set(lx, 0.24, 0);
+        bench.add(leg);
+      });
+      scene.add(bench);
+    }
+    addParkBench(-4.2, 7.5, Math.PI / 2);
+    addParkBench(4.2, 7.5, -Math.PI / 2);
 
     // --- MASJID JAMI AL-HIKMAH ---
     const masjidGroup = new THREE.Group();
@@ -569,7 +899,49 @@
     signMasjid.position.set(0, 5.4, 8.35);
     masjidGroup.add(signMasjid);
 
+    // Detail Kecil: Sandal Santri Tersusun Rapi di Tangga Serambi Masjid
+    const sandalColors = ['#1e3a8a', '#065f46', '#7c2d12', '#334155', '#0f172a'];
+    for (let i = 0; i < 5; i++) {
+      const sx = -2.4 + i * 1.2;
+      const col = sandalColors[i % sandalColors.length];
+      const sMat = new THREE.MeshStandardMaterial({ color: col });
+      const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.32), sMat);
+      s1.position.set(sx - 0.1, 0.32, 8.1);
+      const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.32), sMat);
+      s2.position.set(sx + 0.1, 0.32, 8.1);
+      masjidGroup.add(s1, s2);
+    }
+
     scene.add(masjidGroup);
+
+    // --- TEMPAT WUDHU MASJID (SAMPING KANAN MASJID) ---
+    const wudhuGroup = new THREE.Group();
+    wudhuGroup.position.set(7.5, 0, -5.5);
+    const wudhuWall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 1.4, 3.4),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1' })
+    );
+    wudhuWall.position.set(0, 0.7, 0);
+    wudhuWall.castShadow = true;
+    wudhuGroup.add(wudhuWall);
+
+    const wudhuBasin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9, 0.3, 3.4),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.2 })
+    );
+    wudhuBasin.position.set(-0.4, 0.15, 0);
+    wudhuGroup.add(wudhuBasin);
+
+    [-1.0, 0, 1.0].forEach(kz => {
+      const kran = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.04, 0.35, 8),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.8 })
+      );
+      kran.position.set(-0.3, 0.95, kz);
+      kran.rotation.z = Math.PI / 2;
+      wudhuGroup.add(kran);
+    });
+    scene.add(wudhuGroup);
 
     // --- BEDUG MASJID ---
     const bedugGroup = new THREE.Group();
@@ -613,11 +985,111 @@
     asramaRoof.castShadow = true;
     asramaGroup.add(asramaRoof);
 
+    // Detail Kecil: Dipan / Ranjang Istirahat di Teras Asrama
+    const dipan = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.55, 2.4),
+      new THREE.MeshStandardMaterial({ color: '#78350f' })
+    );
+    dipan.position.set(-4.6, 0.28, -2.5);
+    dipan.castShadow = true;
+    asramaGroup.add(dipan);
+
+    const kasur = new THREE.Mesh(
+      new THREE.BoxGeometry(1.25, 0.18, 2.2),
+      new THREE.MeshStandardMaterial({ color: '#10b981' })
+    );
+    kasur.position.set(-4.6, 0.62, -2.5);
+    asramaGroup.add(kasur);
+
+    // Detail Kecil: Jemuran Sarung di Samping Asrama
+    const jemuranLine = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.02, 4.5, 6),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1' })
+    );
+    jemuranLine.position.set(-4.6, 1.85, 4.5);
+    jemuranLine.rotation.x = Math.PI / 2;
+    asramaGroup.add(jemuranLine);
+
+    const hangingSarungs = [];
+    ['#1e3a8a', '#065f46', '#991b1b'].forEach((sc, idx) => {
+      const cloth = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.95, 0.85),
+        new THREE.MeshStandardMaterial({ color: sc, roughness: 0.9 })
+      );
+      cloth.position.set(-4.6, 1.35, 3.2 + idx * 1.3);
+      cloth.castShadow = true;
+      asramaGroup.add(cloth);
+      hangingSarungs.push(cloth);
+    });
+
     const signAsrama = createSignMesh('ASRAMA AL-FARABI', 5.2, 0.95, '#7c2d12', '#fef3c7');
     signAsrama.position.set(-4.05, 3.8, 0);
     signAsrama.rotation.y = -Math.PI / 2;
     asramaGroup.add(signAsrama);
     scene.add(asramaGroup);
+
+    // --- LAPANGAN OLAHRAGA (KANAN DEPAN) ---
+    const fieldGroup = new THREE.Group();
+    fieldGroup.position.set(15, 0.02, 16.5);
+    const court = new THREE.Mesh(
+      new THREE.PlaneGeometry(11, 8),
+      new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.85 })
+    );
+    court.rotation.x = -Math.PI / 2;
+    court.receiveShadow = true;
+    fieldGroup.add(court);
+
+    const courtLine = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.25, 24),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+    );
+    courtLine.rotation.x = -Math.PI / 2;
+    courtLine.position.y = 0.01;
+    fieldGroup.add(courtLine);
+
+    // Gawang Mini
+    [-5.2, 5.2].forEach(gx => {
+      const goal = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 1.6, 2.4),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', wireframe: true })
+      );
+      goal.position.set(gx, 0.8, 0);
+      fieldGroup.add(goal);
+    });
+
+    // Bola Sepak
+    const soccerBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 14, 14),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
+    );
+    soccerBall.position.set(0, 0.24, 0);
+    soccerBall.castShadow = true;
+    fieldGroup.add(soccerBall);
+    scene.add(fieldGroup);
+
+    // --- KEBUN PESANTREN (SAMPING MASJID KIRI) ---
+    const kebunGroup = new THREE.Group();
+    kebunGroup.position.set(-14.5, 0, -11);
+    for (let r = 0; r < 2; r++) {
+      const bed = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 0.25, 1.6),
+        new THREE.MeshStandardMaterial({ color: '#5c2d16', roughness: 1 })
+      );
+      bed.position.set(0, 0.12, -1.5 + r * 3.0);
+      bed.receiveShadow = true;
+      kebunGroup.add(bed);
+
+      for (let p = -2; p <= 2; p += 1.0) {
+        const plant = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.32, 0),
+          new THREE.MeshStandardMaterial({ color: '#22c55e' })
+        );
+        plant.position.set(p, 0.42, -1.5 + r * 3.0);
+        plant.castShadow = true;
+        kebunGroup.add(plant);
+      }
+    }
+    scene.add(kebunGroup);
 
     // --- PERPUSTAKAAN & RUANG KELAS (KIRI) ---
     const perpusGroup = new THREE.Group();
@@ -739,9 +1211,54 @@
     }
     addTree(-8, -9, 1.1);
     addTree(8, -9, 1.15);
-    addTree(9.5, 14, 1.0);
+    addTree(7.5, 14, 1.0);
     addTree(-8, 17, 0.95);
     addTree(11, -14, 1.2);
+
+    // Detail Kecil: Partikel Hujan & Kunang-kunang Malam
+    const rainCount = 450;
+    const rainGeo = new THREE.BufferGeometry();
+    const rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount; i++) {
+      rainPositions[i * 3] = (Math.random() - 0.5) * 60;
+      rainPositions[i * 3 + 1] = Math.random() * 24;
+      rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainParticles = new THREE.Points(
+      rainGeo,
+      new THREE.PointsMaterial({ color: '#bae6fd', size: 0.16, transparent: true, opacity: 0.7 })
+    );
+    rainParticles.visible = gameState.weather === 'rain';
+    scene.add(rainParticles);
+
+    const fireflyCount = 45;
+    const fireflyGeo = new THREE.BufferGeometry();
+    const fireflyPositions = new Float32Array(fireflyCount * 3);
+    for (let i = 0; i < fireflyCount; i++) {
+      fireflyPositions[i * 3] = (Math.random() - 0.5) * 44;
+      fireflyPositions[i * 3 + 1] = 0.6 + Math.random() * 2.5;
+      fireflyPositions[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    }
+    fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPositions, 3));
+    const fireflies = new THREE.Points(
+      fireflyGeo,
+      new THREE.PointsMaterial({ color: '#fde047', size: 0.22, transparent: true, opacity: 0.85 })
+    );
+    scene.add(fireflies);
+
+    // Detail Kecil: Burung Terbang Melingkar di Langit Pesantren
+    const birdGroup = new THREE.Group();
+    for (let b = 0; b < 4; b++) {
+      const bird = new THREE.Mesh(
+        new THREE.ConeGeometry(0.14, 0.45, 4),
+        new THREE.MeshBasicMaterial({ color: '#334155' })
+      );
+      bird.rotation.x = Math.PI / 2;
+      bird.position.set(Math.cos(b * 1.5) * 2.5, 13 + (b % 2) * 0.8, Math.sin(b * 1.5) * 2.5);
+      birdGroup.add(bird);
+    }
+    scene.add(birdGroup);
 
     // ==========================================
     // 4. MEMBUAT KARAKTER SANTRI & NPC
@@ -819,6 +1336,19 @@
     tagZayd.position.set(0, 2.3, 0);
     zaydNPC.group.add(tagZayd);
     scene.add(zaydNPC.group);
+
+    // NPC 3: Santri Bilal (di Area Kebun)
+    const bilalNPC = createCharacterMesh({
+      bajuColor: '#d1fae5',
+      sarungColor: '#065f46',
+      peciColor: '#0f172a',
+      skinColor: '#d4a373'
+    });
+    bilalNPC.group.position.set(-11.5, 0, -9.5);
+    const tagBilal = createSignMesh('Santri Bilal', 2.0, 0.45, 'rgba(6,78,59,0.85)', '#d1fae5');
+    tagBilal.position.set(0, 2.3, 0);
+    bilalNPC.group.add(tagBilal);
+    scene.add(bilalNPC.group);
 
     // ==========================================
     // 5. SISTEM KOLISI & KONTROL INPUT
@@ -899,7 +1429,7 @@
     });
 
     // ==========================================
-    // 6. UI MANAGEMENT, DIALOG, & API KEISLAMAN
+    // 6. UI MANAGEMENT, DIALOG, KUIS & API KEISLAMAN
     // ==========================================
     function showToast(msg) {
       const box = document.getElementById('toast-box');
@@ -926,6 +1456,9 @@
       else if (hourFloat < 15.5) iconEl.textContent = '☀️';
       else iconEl.textContent = '🌇';
 
+      document.getElementById('hud-weather-icon').textContent = gameState.weather === 'rain' ? '🌧️' : '🌤️';
+      document.getElementById('hud-audio-icon').textContent = SoundFX.enabled ? '🔊' : '🔇';
+
       document.getElementById('hud-player-name').textContent = gameState.customization.name;
       document.getElementById('hud-money').textContent = `Rp ${gameState.stats.money.toLocaleString('id-ID')}`;
       document.getElementById('hud-location').textContent = gameState.location;
@@ -942,7 +1475,7 @@
     }
 
     function closeAllModals() {
-      ['modal-dialogue', 'modal-custom', 'modal-inventory', 'modal-schedule', 'modal-help'].forEach(id => {
+      ['modal-dialogue', 'modal-custom', 'modal-inventory', 'modal-schedule', 'modal-help', 'modal-quiz'].forEach(id => {
         document.getElementById(id).classList.add('hidden');
       });
       gameState.activeDialogueId = null;
@@ -952,6 +1485,7 @@
     function openDialogue(nodeId) {
       const node = DIALOGUES[nodeId];
       if (!node) return;
+      SoundFX.playClick();
       closeAllModals();
       gameState.activeDialogueId = nodeId;
       gameState.isModalOpen = true;
@@ -981,8 +1515,18 @@
             gameState.stats.energy = Math.min(100, Math.max(0, gameState.stats.energy + (choice.stat.energy || 0)));
             gameState.stats.money = Math.max(0, gameState.stats.money + (choice.stat.money || 0));
           }
+          if (choice.advanceMinutes) {
+            gameState.minutes = (gameState.minutes + choice.advanceMinutes) % (24 * 60);
+          }
           if (choice.addItem && !gameState.inventory.includes(choice.addItem)) {
             gameState.inventory.push(choice.addItem);
+          }
+          if (choice.sfx === 'bedug') {
+            SoundFX.playBedug();
+          } else if (choice.sfx === 'water') {
+            SoundFX.playWater();
+          } else if (choice.reward) {
+            SoundFX.playReward();
           }
           if (choice.reward) {
             showToast(`Diperoleh: ${choice.reward}`);
@@ -994,6 +1538,7 @@
               gameState.quest.completed = true;
             }
           }
+          saveGame();
           updateHUD();
 
           if (choice.nextNode) {
@@ -1015,12 +1560,71 @@
     });
     document.getElementById('btn-close-dialogue').addEventListener('click', closeAllModals);
 
+    // Toggle Audio
+    document.getElementById('btn-toggle-audio').addEventListener('click', async () => {
+      const active = await SoundFX.toggle();
+      updateHUD();
+      if (active) {
+        SoundFX.playReward();
+        showToast('Suara efek & ambience diaktifkan 🔊');
+      } else {
+        showToast('Suara dimatikan 🔇');
+      }
+    });
+
+    // Toggle Cuaca (Cerah <-> Hujan)
+    document.getElementById('btn-toggle-weather').addEventListener('click', () => {
+      gameState.weather = gameState.weather === 'clear' ? 'rain' : 'clear';
+      rainParticles.visible = gameState.weather === 'rain';
+      SoundFX.updateRainAmbience(gameState.weather === 'rain');
+      saveGame();
+      updateHUD();
+      showToast(gameState.weather === 'rain' ? 'Cuaca: Hujan Rintik di Pesantren 🌧️' : 'Cuaca: Langit Cerah 🌤️');
+    });
+
     // Percepat Waktu +1 Jam
     document.getElementById('btn-advance-time').addEventListener('click', () => {
+      SoundFX.playClick();
       gameState.minutes = (gameState.minutes + 60) % (24 * 60);
+      saveGame();
       updateHUD();
       showToast('Waktu dimajukan +1 jam');
     });
+
+    // Mini-Game Kuis Mufradat & Tajwid
+    function openQuizModal() {
+      SoundFX.playClick();
+      closeAllModals();
+      gameState.isModalOpen = true;
+      const q = QUIZ_BANK[Math.floor(Math.random() * QUIZ_BANK.length)];
+      document.getElementById('quiz-category').textContent = q.category;
+      document.getElementById('quiz-question').textContent = q.question;
+      const optBox = document.getElementById('quiz-options');
+      optBox.innerHTML = '';
+
+      q.options.forEach((optText, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'w-full rounded-xl bg-white/10 hover:bg-emerald-600/80 transition px-4 py-2.5 text-left text-xs font-medium text-white border border-white/10';
+        btn.textContent = optText;
+        btn.onclick = () => {
+          if (idx === q.correctIndex) {
+            gameState.stats.knowledge = Math.min(100, gameState.stats.knowledge + 6);
+            gameState.stats.money += 1000;
+            SoundFX.playReward();
+            showToast('Jawaban Tepat! +6 Wawasan & +Rp 1.000');
+          } else {
+            showToast('Belum tepat, coba latihan lagi ya!');
+          }
+          saveGame();
+          updateHUD();
+          closeAllModals();
+        };
+        optBox.appendChild(btn);
+      });
+
+      document.getElementById('modal-quiz').classList.remove('hidden');
+    }
+    document.getElementById('btn-open-quiz').addEventListener('click', openQuizModal);
 
     // Kustomisasi Karakter
     const COLORS_BAJU = ['#f8fafc', '#d1fae5', '#e0f2fe', '#fef3c7', '#334155'];
@@ -1049,6 +1653,7 @@
     }
 
     document.getElementById('btn-open-custom').addEventListener('click', () => {
+      SoundFX.playClick();
       closeAllModals();
       gameState.isModalOpen = true;
       document.getElementById('input-santri-name').value = gameState.customization.name;
@@ -1059,13 +1664,16 @@
     document.getElementById('btn-save-custom').addEventListener('click', () => {
       const val = document.getElementById('input-santri-name').value.trim();
       if (val) gameState.customization.name = val;
+      saveGame();
       updateHUD();
       closeAllModals();
+      SoundFX.playReward();
       showToast('Penampilan santri diperbarui!');
     });
 
     // Modal Tas / Inventory
     document.getElementById('btn-open-inventory').addEventListener('click', () => {
+      SoundFX.playClick();
       closeAllModals();
       gameState.isModalOpen = true;
       const list = document.getElementById('inventory-list');
@@ -1074,16 +1682,19 @@
         const card = document.createElement('div');
         card.className = 'flex items-center justify-between rounded-xl bg-white/5 p-3 text-xs border border-white/10';
         card.innerHTML = `<span>${item}</span>`;
-        if (item === 'Bekal Kurma') {
+        if (item === 'Bekal Kurma' || item === 'Roti Gandum') {
           const eatBtn = document.createElement('button');
           eatBtn.className = 'rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white';
           eatBtn.textContent = 'Makan';
           eatBtn.onclick = () => {
-            gameState.stats.energy = Math.min(100, gameState.stats.energy + 20);
+            const gain = item === 'Roti Gandum' ? 30 : 20;
+            gameState.stats.energy = Math.min(100, gameState.stats.energy + gain);
             gameState.inventory.splice(idx, 1);
+            saveGame();
             updateHUD();
             closeAllModals();
-            showToast('Memakan Bekal Kurma (+20 Energi)');
+            SoundFX.playReward();
+            showToast(`Memakan ${item} (+${gain} Energi)`);
           };
           card.appendChild(eatBtn);
         }
@@ -1092,11 +1703,17 @@
       document.getElementById('modal-inventory').classList.remove('hidden');
     });
 
-    // Modal Bantuan
+    // Modal Bantuan & Reset Save
     document.getElementById('btn-open-help').addEventListener('click', () => {
+      SoundFX.playClick();
       closeAllModals();
       gameState.isModalOpen = true;
       document.getElementById('modal-help').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-reset-save').addEventListener('click', () => {
+      localStorage.removeItem(SAVE_KEY);
+      location.reload();
     });
 
     // Modal Jadwal Shalat (Integrasi AlAdhan API + Offline Fallback)
@@ -1146,6 +1763,7 @@
     }
 
     document.getElementById('btn-open-schedule').addEventListener('click', () => {
+      SoundFX.playClick();
       closeAllModals();
       gameState.isModalOpen = true;
       document.getElementById('modal-schedule').classList.remove('hidden');
@@ -1157,6 +1775,7 @@
     // ==========================================
     const clock = new THREE.Clock();
     let hudTickAccumulator = 0;
+    let stepSoundTimer = 0;
 
     function animate() {
       requestAnimationFrame(animate);
@@ -1172,7 +1791,7 @@
           updateHUD();
         }
 
-        // Siklus Siang / Malam pada Langit & Pencahayaan
+        // Siklus Siang / Malam & Cuaca pada Langit & Pencahayaan
         const hour = gameState.minutes / 60;
         const sunAngle = ((hour - 6) / 12) * Math.PI;
         const sunY = Math.sin(sunAngle) * 32;
@@ -1181,21 +1800,54 @@
 
         const isNight = hour < 5.2 || hour > 18.3;
         const isGolden = (hour >= 5.2 && hour <= 6.6) || (hour >= 17.0 && hour <= 18.3);
+        const isRaining = gameState.weather === 'rain';
 
-        const targetSky = isNight ? new THREE.Color('#0f172a') : isGolden ? new THREE.Color('#fdba74') : new THREE.Color('#bae6fd');
+        const targetSky = isNight
+          ? new THREE.Color('#0f172a')
+          : isRaining
+          ? new THREE.Color('#64748b')
+          : isGolden
+          ? new THREE.Color('#fdba74')
+          : new THREE.Color('#bae6fd');
         scene.background.lerp(targetSky, 2 * dt);
         scene.fog.color.copy(scene.background);
 
-        ambientLight.intensity = isNight ? 0.32 : 0.75;
-        sunLight.intensity = isNight ? 0.35 : 1.45;
-        nightLights.forEach(pt => { pt.intensity = isNight ? 2.4 : 0; });
+        ambientLight.intensity = isNight ? 0.32 : isRaining ? 0.52 : 0.75;
+        sunLight.intensity = isNight ? 0.35 : isRaining ? 0.65 : 1.45;
+        nightLights.forEach(pt => { pt.intensity = isNight || isRaining ? 2.4 : 0; });
 
-        // Rutinitas Jalan Santai NPC Ustaz Ahmad & Santri Zayd
+        // Animasi Detail Kecil: Hujan, Kunang-kunang Malam, Burung & Jemuran Tertiup Angin
+        if (isRaining) {
+          const posArr = rainParticles.geometry.attributes.position.array;
+          for (let i = 0; i < rainCount; i++) {
+            posArr[i * 3 + 1] -= 18 * dt;
+            if (posArr[i * 3 + 1] < 0) posArr[i * 3 + 1] = 24;
+          }
+          rainParticles.geometry.attributes.position.needsUpdate = true;
+        }
+
+        fireflies.visible = isNight;
+        if (isNight) {
+          const fArr = fireflies.geometry.attributes.position.array;
+          for (let i = 0; i < fireflyCount; i++) {
+            fArr[i * 3 + 1] += Math.sin(elapsed * 2 + i) * 0.25 * dt;
+          }
+          fireflies.geometry.attributes.position.needsUpdate = true;
+        }
+
+        birdGroup.rotation.y = elapsed * 0.22;
+        hangingSarungs.forEach((cloth, idx) => {
+          cloth.rotation.z = Math.sin(elapsed * 2.5 + idx) * 0.08;
+        });
+
+        // Rutinitas Jalan Santai NPC Ustaz Ahmad, Santri Zayd & Santri Bilal
         ustazNPC.group.position.x = Math.sin(elapsed * 0.45) * 3.8;
         ustazNPC.group.rotation.y = Math.cos(elapsed * 0.45) > 0 ? Math.PI / 2 : -Math.PI / 2;
 
         zaydNPC.group.position.z = 2 + Math.cos(elapsed * 0.4) * 3.5;
         zaydNPC.group.rotation.y = -Math.sin(elapsed * 0.4) > 0 ? 0 : Math.PI;
+
+        bilalNPC.group.rotation.y = Math.sin(elapsed * 0.6) * 0.7;
 
         // Pergerakan Pemain (WASD + Touch)
         let fwd = touchMove.y;
@@ -1233,7 +1885,7 @@
           isGrounded = true;
         }
 
-        // Rotasi Badan & Animasi Ayunan Lengan
+        // Rotasi Badan, Animasi Ayunan Lengan & Suara Langkah
         if (moveVec.lengthSq() > 0.01) {
           const targetRot = Math.atan2(dx, dz);
           let diff = targetRot - player.group.rotation.y;
@@ -1244,14 +1896,25 @@
           const swing = Math.sin(elapsed * (isRunning ? 14 : 9)) * 0.48;
           player.leftArm.rotation.x = swing;
           player.rightArm.rotation.x = -swing;
+
+          if (isGrounded) {
+            stepSoundTimer += dt * (isRunning ? 1.55 : 1.0);
+            if (stepSoundTimer >= 0.42) {
+              stepSoundTimer = 0;
+              SoundFX.playStep();
+            }
+          }
         } else {
           player.leftArm.rotation.x *= 0.85;
           player.rightArm.rotation.x *= 0.85;
+          stepSoundTimer = 0.25;
         }
 
         // Deteksi Zona Lokasi & Target Interaksi Terdekat
         if (pPos.z < -3.5 && Math.abs(pPos.x) < 9) gameState.location = 'Serambi Masjid Jami Al-Hikmah';
-        else if (pPos.x > 8) gameState.location = 'Area Asrama Al-Farabi';
+        else if (pPos.x > 8 && pPos.z < 11) gameState.location = 'Area Asrama Al-Farabi';
+        else if (pPos.x > 8 && pPos.z >= 11) gameState.location = 'Lapangan Olahraga Pesantren';
+        else if (pPos.x < -8 && pPos.z < -6) gameState.location = 'Kebun & Taman Pesantren';
         else if (pPos.x < -8 && pPos.z < 9) gameState.location = 'Perpustakaan & Kelas Diniyah';
         else if (pPos.x < -8 && pPos.z >= 9) gameState.location = 'Kantin Kejujuran Barokah';
         else if (pPos.z > 16) gameState.location = 'Gerbang Utama Pesantren';
@@ -1260,13 +1923,17 @@
         const interactables = [
           { id: 'ustaz-ahmad', prompt: 'Bicara dengan Ustaz Ahmad [E]', pos: ustazNPC.group.position },
           { id: 'santri-zayd', prompt: 'Sapa Santri Zayd [E]', pos: zaydNPC.group.position },
-          { id: 'bedug-masjid', prompt: 'Periksa Bedug Masjid [E]', pos: new THREE.Vector3(-4.5, 0, -4.2) },
+          { id: 'santri-bilal', prompt: 'Sapa Santri Bilal di Kebun [E]', pos: bilalNPC.group.position },
+          { id: 'bedug-masjid', prompt: 'Tabuh Bedug Masjid [E]', pos: new THREE.Vector3(-4.5, 0, -4.2) },
+          { id: 'tempat-wudhu', prompt: 'Gunakan Keran Wudhu [E]', pos: new THREE.Vector3(6.8, 0, -5.5) },
+          { id: 'kasur-asrama', prompt: 'Istirahat di Dipan Asrama [E]', pos: new THREE.Vector3(11.2, 0, -0.5) },
+          { id: 'lapangan-olahraga', prompt: 'Olahraga di Lapangan [E]', pos: new THREE.Vector3(14.5, 0, 15.5) },
           { id: 'rak-kitab', prompt: 'Baca Kitab di Perpustakaan [E]', pos: new THREE.Vector3(-11.2, 0, 1.0) },
           { id: 'kantin-kejujuran', prompt: 'Buka Kantin Barokah [E]', pos: new THREE.Vector3(-12.2, 0, 14.0) }
         ];
 
         let nearest = null;
-        let minDist = 2.8;
+        let minDist = 2.85;
         for (const item of interactables) {
           const dist = pPos.distanceTo(item.pos);
           if (dist < minDist) {
